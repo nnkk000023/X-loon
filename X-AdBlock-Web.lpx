@@ -1,0 +1,47 @@
+#!name = X去广告
+#!desc = 移除 iOS 网页版（Safari / PWA）X 中的推广推文、推广趋势、视频前贴片广告及订阅弹窗，并在规则层屏蔽广告与埋点域名。本配置不对 api.x.com / api.twitter.com 开启 MitM，可避免触发原生 X 客户端的 SSL Pinning（证书锁定）断网问题。
+#!author = nnkk000023
+#!homepage = https://github.com/nnkk000023/X-loon
+#!icon = https://raw.githubusercontent.com/nnkk000023/X-loon/main/assets/x-icon.png
+#!source = 39192c768e5044c79750c015088d6d48db4fd0e7a651ae764541407599d74558
+#!system = iOS,iPadOS,macOS
+#!system_version = 15
+#!loon_version = 3.5.1(983)
+#!date = 2026-12-02
+#!tag = 去广告,X,Twitter
+#!type = normal
+
+[Argument]
+enable_ad_block = switch,true,type=boolean,tag=启用去广告,desc=总开关，控制是否启用响应体广告净化脚本
+remove_promoted_tweets = switch,true,type=boolean,tag=移除推广推文,desc=移除主页时间线、搜索结果及推文详情回复中的推广推文
+remove_promoted_trends = switch,true,type=boolean,tag=移除推广趋势,desc=移除探索页与趋势列表中的推广趋势及赞助横幅
+remove_video_ads = switch,true,type=boolean,tag=移除视频前贴片广告,desc=清除视频播放配置中的 VMAP 与前贴片广告参数
+remove_upsell = switch,true,type=boolean,tag=移除会员订阅弹窗,desc=移除时间线中的 Premium / Grok / 认证订阅推广卡片
+remove_recommendations = switch,false,type=boolean,tag=移除推荐关注卡片,desc=可选移除时间线中的“推荐关注”“推荐话题”等模块
+block_tracking = switch,true,type=boolean,tag=屏蔽广告埋点上报,desc=拦截网页端广告曝光归因与行为日志上报接口
+debug_log = switch,false,type=boolean,tag=调试日志,desc=在 Loon 日志中输出脚本过滤统计信息
+
+[Rule]
+# 在网络层直接拦截 X / Twitter 独立广告与埋点域名（对原生 App 与网页版均安全生效）
+DOMAIN, ads.x.com, REJECT
+DOMAIN, ads.twitter.com, REJECT
+DOMAIN, ads-api.x.com, REJECT
+DOMAIN, ads-api.twitter.com, REJECT
+DOMAIN, analytics.x.com, REJECT
+DOMAIN, analytics.twitter.com, REJECT
+DOMAIN, static.ads-twitter.com, REJECT
+DOMAIN, p.twitter.com, REJECT
+DOMAIN, scribe.x.com, REJECT
+DOMAIN, scribe.twitter.com, REJECT
+
+[Rewrite]
+# 拦截网页端推广日志与遥测上报（不影响私信 live_pipeline 与通知 badge_count）
+request if ${block_tracking} == true && ${url} ~= /^https:\/\/(?:mobile\.)?(?:x|twitter)\.com\/i\/api\/1\.1\/(?:promoted_content\/log\.json|jot\/(?:client_event\.json|ces\/p2|error_log\.json))(?:\?|$)/i then reject_dict(200)
+
+[Script]
+# 远程脚本地址（若需本地运行，可改为 Loon/Script 目录下的相对文件名 "x-adblock.js"）
+response if ${url} ~= /^https:\/\/(?:mobile\.)?(?:x|twitter)\.com\/i\/api\/(?:graphql\/[^\/]+\/(?:HomeTimeline|HomeLatestTimeline|TweetDetail|SearchTimeline|ExplorePage|GenericTimelineById|UserTweets|UserTweetsAndReplies|UserMedia|UserHighlightsTweets|Likes|Bookmarks|ListLatestTweetsTimeline|CommunitiesExploreTimeline|CommunitiesRankedTimeline|CommunityTweetsTimeline|ImmersiveMedia|TopicLandingPage|SidebarUserRecommendations|ConnectTabTimeline)|(?:1\.1|2)\/(?:timeline\/|guide\.json|search\/adaptive\.json|conversation\/|notifications\/|videos\/tweet\/config\/|live_event\/))/i && ${response.status} == 200 && ${response.header['Content-Type']} ~= /application\/json/i then script("https://raw.githubusercontent.com/nnkk000023/X-loon/main/scripts/x-adblock.js", {${remove_promoted_tweets}, ${remove_promoted_trends}, ${remove_video_ads}, ${remove_upsell}, ${remove_recommendations}, ${debug_log}}) with enable=${enable_ad_block}, requires_body=true, debug=${debug_log}, tag="X 网页版广告净化"
+
+[Mitm]
+# 仅解密网页端域名，切勿在此加入 api.x.com / api.twitter.com，否则未解除证书锁定的原生 iOS 客户端将无法联网
+hostname = x.com, mobile.x.com, twitter.com, mobile.twitter.com
